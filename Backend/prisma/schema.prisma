@@ -1,0 +1,472 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Pooled connection for runtime
+  directUrl = env("DIRECT_URL")   // Direct connection for migrations
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum UserRole {
+  ADMIN
+  DOCTOR
+  STAFF
+  PATIENT
+}
+
+enum StaffDepartment {
+  FRONT_DESK
+  LAB
+  FINANCE
+  OPERATIONS
+}
+
+enum UserStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum SlotStatus {
+  AVAILABLE
+  BOOKED
+  BLOCKED
+  CANCELLED
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CHECKED_IN
+  IN_CONSULTATION
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  RESCHEDULED
+}
+
+enum DiagnosticStatus {
+  ORDERED
+  SAMPLE_COLLECTED
+  IN_LAB
+  PENDING_APPROVAL
+  PUBLISHED
+  CANCELLED
+}
+
+enum InvoiceItemType {
+  CONSULTATION
+  DIAGNOSTIC_TEST
+  OTHER
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+  VOID
+}
+
+enum TransactionType {
+  PAYMENT
+  REFUND
+}
+
+enum PaymentChannel {
+  CASH
+  CARD_POS
+  MFS_COUNTER
+  ONLINE_GATEWAY // Ready for future SSLCommerz / bKash / Stripe integration
+}
+
+enum TransactionStatus {
+  COMPLETED
+  PENDING
+  FAILED
+}
+
+enum NotificationType {
+  APPOINTMENT
+  QUEUE_UPDATE
+  SCHEDULE_CHANGE
+  REPORT_READY
+  BILLING
+  SYSTEM
+}
+
+// ==========================================
+// 1. MULTI-BRANCH & IDENTITY CORE
+// ==========================================
+
+model Branch {
+  id        String   @id @default(uuid())
+  code      String   @unique // e.g., MC-DHK-UTT
+  name      String
+  address   String
+  city      String
+  phone     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  users               User[]               @relation("BranchUsers")
+  doctorSchedules     DoctorSchedule[]
+  appointmentSlots    AppointmentSlot[]
+  appointments        Appointment[]
+  diagnosticOrders    DiagnosticOrder[]
+  invoices            Invoice[]
+  paymentTransactions PaymentTransaction[]
+  auditLogs           AuditLog[]
+
+  @@index([city, isActive])
+}
+
+model User {
+  id                 String           @id @default(uuid())
+  email              String           @unique
+  phone              String           @unique
+  fullName           String
+  passwordHash       String
+  role               UserRole         @default(PATIENT)
+  staffDepartment    StaffDepartment? // Only used when role === STAFF
+  status             UserStatus       @default(ACTIVE)
+  mustChangePassword Boolean          @default(false)
+  refreshTokenHash   String?          // Hashed refresh token for secure rotation
+  branchId           String?          // Null for global PATIENT or HQ ADMIN; set for STAFF
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  // Relations
+  branch               Branch?              @relation("BranchUsers", fields: [branchId], references: [id])
+  patientProfile       PatientProfile?
+  doctorProfile        DoctorProfile?
+  orderedDiagnostics   DiagnosticOrder[]    @relation("DiagnosticOrderedBy")
+  processedDiagnostics DiagnosticOrder[]    @relation("DiagnosticProcessedBy")
+  approvedDiagnostics  DiagnosticOrder[]    @relation("DiagnosticApprovedBy")
+  createdInvoices      Invoice[]            @relation("InvoiceCreatedBy")
+  recordedTransactions PaymentTransaction[] @relation("TransactionRecordedBy")
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+
+  @@index([role, status])
+  @@index([branchId, role, staffDepartment])
+}
+
+model PatientProfile {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  patientCode       String    @unique // Unified cross-branch ID, e.g., MC-PT-1001
+  dateOfBirth       DateTime? @db.Date
+  gender            Gender?
+  bloodGroup        String?
+  allergies         String[]  @default([])
+  chronicConditions String[]  @default([])
+  emergencyContact  String?
+  address           String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments     Appointment[]
+  diagnosticOrders DiagnosticOrder[]
+  invoices         Invoice[]
+}
+
+model DoctorProfile {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  bmdcRegistration  String   @unique // Bangladesh Medical & Dental Council Reg No
+  specialization    String
+  qualifications    String[] @default([])
+  consultationFee   Decimal  @db.Decimal(10, 2)
+  slotDurationMin   Int      @default(15)
+  canApproveReports Boolean  @default(false) // True for pathologists / authorized doctors
+  isVerified        Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedules    DoctorSchedule[]
+  slots        AppointmentSlot[]
+  appointments Appointment[]
+
+  @@index([specialization, isVerified])
+}
+
+// ==========================================
+// 2. SCHEDULING, LOCKED SLOTS & LIVE QUEUE
+// ==========================================
+
+model DoctorSchedule {
+  id              String   @id @default(uuid())
+  doctorId        String
+  branchId        String
+  dayOfWeek       Int      // 0 = Sunday ... 6 = Saturday
+  startTime       String   // 24h format, e.g., "17:00"
+  endTime         String   // 24h format, e.g., "21:00"
+  slotDurationMin Int      @default(15)
+  roomNumber      String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  doctor DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  branch Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, branchId, dayOfWeek, startTime])
+  @@index([branchId, dayOfWeek, isActive])
+}
+
+model AppointmentSlot {
+  id           String     @id @default(uuid())
+  doctorId     String
+  branchId     String
+  slotDate     DateTime   @db.Date
+  startTime    String     // e.g., "17:00"
+  endTime      String     // e.g., "17:15"
+  serialNumber Int        // Queue serial for that doctor + branch + date
+  status       SlotStatus @default(AVAILABLE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  // Relations
+  doctor       DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  appointments Appointment[] // One-to-many so cancelled history stays intact if slot reopens
+
+  // Database-level safety net against duplicate slots
+  @@unique([doctorId, branchId, slotDate, startTime])
+  @@index([branchId, doctorId, slotDate, status])
+}
+
+model Appointment {
+  id                 String            @id @default(uuid())
+  appointmentCode    String            @unique // e.g., APT-20261229-001
+  slotId             String
+  patientId          String
+  doctorId           String
+  branchId           String
+  appointmentDate    DateTime          @db.Date
+  serialNumber       Int
+  status             AppointmentStatus @default(BOOKED)
+  delayMinutes       Int               @default(0) // Updated during doctor emergency cascade
+  chiefComplaint     String?
+  doctorNotes        String?
+  cancellationReason String?
+  checkedInAt        DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  version            Int               @default(1) // Optimistic Concurrency Control
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  // Relations
+  slot             AppointmentSlot   @relation(fields: [slotId], references: [id])
+  patient          PatientProfile    @relation(fields: [patientId], references: [id])
+  doctor           DoctorProfile     @relation(fields: [doctorId], references: [id])
+  branch           Branch            @relation(fields: [branchId], references: [id])
+  diagnosticOrders DiagnosticOrder[]
+  invoices         Invoice[]
+
+  @@index([branchId, doctorId, appointmentDate, status])
+  @@index([patientId, appointmentDate])
+  @@index([slotId, status])
+}
+
+// ==========================================
+// 3. DIAGNOSTIC SAMPLE-TO-REPORT PIPELINE
+// ==========================================
+
+model DiagnosticTest {
+  id              String   @id @default(uuid())
+  code            String   @unique // e.g., CBC-01
+  name            String
+  category        String   // e.g., Hematology, Biochemistry, Cardiology
+  sampleType      String   // e.g., Blood, Urine, Imaging
+  price           Decimal  @db.Decimal(10, 2)
+  turnaroundHours Int      @default(24)
+  referenceRanges Json?    // Structured normal range guidelines
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  orders DiagnosticOrder[]
+
+  @@index([category, isActive])
+}
+
+model DiagnosticOrder {
+  id                String           @id @default(uuid())
+  orderCode         String           @unique // e.g., LAB-2026-0001
+  sampleCode        String?          @unique // Assigned when physical sample is collected
+  patientId         String
+  branchId          String
+  testId            String
+  appointmentId     String?
+  orderedById       String
+  status            DiagnosticStatus @default(ORDERED)
+  resultData        Json?            // Structured test metrics: [{ parameter, value, unit, range, flag }]
+  labNotes          String?
+  clinicalRemarks   String?          // Added by approving doctor
+  processedById     String?
+  approvedById      String?
+  sampleCollectedAt DateTime?
+  completedAt       DateTime?
+  publishedAt       DateTime?
+  version           Int              @default(1) // Optimistic Concurrency Control
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Relations
+  patient     PatientProfile @relation(fields: [patientId], references: [id])
+  branch      Branch         @relation(fields: [branchId], references: [id])
+  test        DiagnosticTest @relation(fields: [testId], references: [id])
+  appointment Appointment?   @relation(fields: [appointmentId], references: [id])
+  orderedBy   User           @relation("DiagnosticOrderedBy", fields: [orderedById], references: [id])
+  processedBy User?          @relation("DiagnosticProcessedBy", fields: [processedById], references: [id])
+  approvedBy  User?          @relation("DiagnosticApprovedBy", fields: [approvedById], references: [id])
+  invoiceItem InvoiceItem?
+
+  @@index([branchId, status])
+  @@index([patientId, status])
+}
+
+// ==========================================
+// 4. COUNTER BILLING & GATEWAY-READY LEDGER
+// ==========================================
+
+model Invoice {
+  id             String        @id @default(uuid())
+  invoiceNumber  String        @unique // e.g., INV-2026-0001
+  branchId       String
+  patientId      String
+  appointmentId  String?
+  subtotal       Decimal       @db.Decimal(10, 2)
+  discountAmount Decimal       @default(0) @db.Decimal(10, 2)
+  discountReason String?
+  netAmount      Decimal       @db.Decimal(10, 2) // subtotal - discountAmount
+  paidAmount     Decimal       @default(0) @db.Decimal(10, 2)
+  refundedAmount Decimal       @default(0) @db.Decimal(10, 2)
+  dueAmount      Decimal       @db.Decimal(10, 2) // netAmount - (paidAmount - refundedAmount)
+  status         InvoiceStatus @default(UNPAID)
+  createdById    String
+  version        Int           @default(1) // Optimistic Concurrency Control
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  // Relations
+  branch       Branch               @relation(fields: [branchId], references: [id])
+  patient      PatientProfile       @relation(fields: [patientId], references: [id])
+  appointment  Appointment?         @relation(fields: [appointmentId], references: [id])
+  createdBy    User                 @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
+  items        InvoiceItem[]
+  transactions PaymentTransaction[]
+
+  @@index([branchId, status, createdAt])
+  @@index([patientId, status])
+}
+
+model InvoiceItem {
+  id                String          @id @default(uuid())
+  invoiceId         String
+  itemType          InvoiceItemType
+  description       String
+  quantity          Int             @default(1)
+  unitPrice         Decimal         @db.Decimal(10, 2)
+  totalPrice        Decimal         @db.Decimal(10, 2)
+  diagnosticOrderId String?         @unique // Prevents billing the same lab order twice
+
+  // Relations
+  invoice         Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  diagnosticOrder DiagnosticOrder? @relation(fields: [diagnosticOrderId], references: [id])
+
+  @@index([invoiceId])
+}
+
+model PaymentTransaction {
+  id              String            @id @default(uuid())
+  transactionCode String            @unique // e.g., TXN-2026-0001
+  invoiceId       String
+  branchId        String
+  type            TransactionType   @default(PAYMENT)
+  channel         PaymentChannel    @default(CASH)
+  amount          Decimal           @db.Decimal(10, 2)
+  status          TransactionStatus @default(COMPLETED)
+  note            String?           // Mandatory for refunds
+  recordedById    String
+
+  // Future online payment gateway fields (SSLCommerz / bKash / Stripe ready)
+  gatewayProvider String?
+  externalTxnId   String?           @unique
+  idempotencyKey  String?           @unique
+  gatewayPayload  Json?
+
+  createdAt       DateTime          @default(now())
+
+  // Relations
+  invoice    Invoice @relation(fields: [invoiceId], references: [id])
+  branch     Branch  @relation(fields: [branchId], references: [id])
+  recordedBy User    @relation("TransactionRecordedBy", fields: [recordedById], references: [id])
+
+  @@index([invoiceId, type])
+  @@index([branchId, createdAt])
+}
+
+// ==========================================
+// 5. NOTIFICATIONS & IMMUTABLE AUDIT LOGS
+// ==========================================
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType
+  metadata  Json?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AuditLog {
+  id         String    @id @default(uuid())
+  actorId    String?
+  actorRole  UserRole?
+  branchId   String?
+  action     String    // e.g., BOOK_APPOINTMENT, EMERGENCY_DELAY, APPROVE_REPORT, PROCESS_REFUND
+  entityType String    // e.g., Appointment, DiagnosticOrder, Invoice
+  entityId   String
+  beforeData Json?
+  afterData  Json?
+  reason     String?
+  ipAddress  String?
+  createdAt  DateTime  @default(now()) // Append-only: no updatedAt
+
+  // Relations
+  actor  User?   @relation(fields: [actorId], references: [id])
+  branch Branch? @relation(fields: [branchId], references: [id])
+
+  @@index([branchId, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorId, createdAt])
+}
