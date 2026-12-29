@@ -26,11 +26,16 @@ app.set("trust proxy", 1);
 
 const corsOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
   .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+.map((origin) => origin.trim().replace(/\/+$/, ""))
+.filter(Boolean);
 
 // Set security HTTP headers
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: false,
+  })
+);
 
 // Configure CORS with credentials support
 app.use(
@@ -54,6 +59,10 @@ app.use(cookieParser());
 
 // Apply rate limiting across /api routes
 app.use("/api", apiLimiter);
+
+app.get("/", (_req, res) => {
+  res.status(200).json(new ApiResponse(200, { docs: "/api-docs", health: "/health" }, "Medicore API is running"));
+});
 
 // Health check endpoint
 app.get("/health", (_req, res) => {
