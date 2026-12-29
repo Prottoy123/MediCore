@@ -37,15 +37,24 @@ export const swaggerSpec = {
     title: "Medicore Healthcare & Diagnostic Center API",
     version: "1.0.0",
     description:
-      "Multi-branch healthcare & diagnostic operations platform engineered with PostgreSQL row-level locking (SELECT ... FOR UPDATE), optimistic concurrency control (version), strict diagnostic state-machine enforcement, counter billing ledger (future payment-gateway ready), Socket.io live queues, and immutable audit trails.\n\n**Demo Password (all seeded accounts):** `Password@123`\n- HQ Admin: `admin@medicore.com`\n- Doctor (Pathologist / Approver): `doctor.mahmud@medicore.com`\n- Doctor (Cardiology): `doctor.farhana@medicore.com`\n- Staff (Front Desk - Uttara): `frontdesk.uttara@medicore.com`\n- Staff (Lab - Uttara): `lab.uttara@medicore.com`\n- Staff (Finance - Uttara): `finance.uttara@medicore.com`\n- Patient (Global): `patient.rafiq@medicore.com`",
+      "Multi-branch healthcare & diagnostic operations platform engineered with PostgreSQL row-level locking (SELECT ... FOR UPDATE), optimistic concurrency control (version), strict diagnostic state-machine enforcement, counter billing ledger (future payment-gateway ready), Socket.io live queues, and immutable audit trails.\n\n**Demo Password (all seeded accounts):** `Password@123`\n- HQ Admin: `admin@medicore.com`\n- Doctor (Cardiology): `doctor.farhana@medicore.com`\n- Doctor (Internal Medicine / Report Approver): `doctor.mahmud@medicore.com`\n- Doctor (Pathology Chief / Report Approver): `doctor.nusrat@medicore.com`\n- Staff (Front Desk - Uttara): `frontdesk.uttara@medicore.com`\n- Staff (Lab - Uttara): `lab.uttara@medicore.com`\n- Staff (Finance - Uttara): `finance.uttara@medicore.com`\n- Staff (Operations - Dhanmondi): `ops.dhanmondi@medicore.com`\n- Patient (Global): `patient.rafiq@medicore.com` (`MC-PT-1001`)",
   },
   servers: [
     {
-      url: process.env.SWAGGER_SERVER_URL || "http://localhost:5000",
-      description: "Active Medicore API Server",
+      url: "/",
+      description: "Active Origin Server (works on localhost and Vercel)",
     },
+    ...(process.env.SWAGGER_SERVER_URL
+      ? [
+          {
+            url: process.env.SWAGGER_SERVER_URL,
+            description: "Configured Medicore API Server",
+          },
+        ]
+      : []),
   ],
   tags: [
+    { name: "System", description: "Service Health & Availability" },
     { name: "Auth", description: "Authentication, JWT Refresh Rotation & Role-Safe Profiles" },
     { name: "Admin", description: "Multi-Branch Management, Staff/Doctor Provisioning, Analytics & Audit Logs" },
     { name: "Appointments", description: "Discovery, Schedules, Row-Locked Booking, Live Queue & Emergency Cascade" },
@@ -83,6 +92,17 @@ export const swaggerSpec = {
     },
   },
   paths: {
+    // ===================== SYSTEM =====================
+    "/health": {
+      get: {
+        tags: ["System"],
+        summary: "Public health check endpoint (uptime, environment & timestamp)",
+        responses: {
+          200: { description: "Server is healthy" },
+        },
+      },
+    },
+
     // ===================== AUTH =====================
     "/api/v1/auth/register": {
       post: {
@@ -97,6 +117,8 @@ export const swaggerSpec = {
             bloodGroup: { type: "string" },
             gender: { type: "string", enum: ["MALE", "FEMALE", "OTHER"] },
             dateOfBirth: { type: "string", example: "1995-05-14" },
+            emergencyContact: { type: "string" },
+            address: { type: "string" },
           },
           ["fullName", "email", "phone", "password"],
           {
@@ -118,14 +140,16 @@ export const swaggerSpec = {
     "/api/v1/auth/login": {
       post: {
         tags: ["Auth"],
-        summary: "Login with email or phone + password (returns Access & Refresh tokens)",
+        summary: "Login with identifier (email or phone) + password (returns Access & Refresh tokens)",
         requestBody: jsonBody(
           {
+            identifier: { type: "string", description: "Email address or phone number (aliases: email, phone)" },
             email: { type: "string" },
+            phone: { type: "string" },
             password: { type: "string" },
           },
-          ["email", "password"],
-          { email: "admin@medicore.com", password: "Password@123" }
+          ["password"],
+          { identifier: "admin@medicore.com", password: "Password@123" }
         ),
         responses: {
           200: { description: "Login successful" },
@@ -184,9 +208,16 @@ export const swaggerSpec = {
         requestBody: jsonBody({
           fullName: { type: "string" },
           phone: { type: "string" },
+          gender: { type: "string", enum: ["MALE", "FEMALE", "OTHER"] },
+          dateOfBirth: { type: "string", example: "1990-05-14" },
           bloodGroup: { type: "string" },
           allergies: { type: "array", items: { type: "string" } },
+          chronicConditions: { type: "array", items: { type: "string" } },
+          emergencyContact: { type: "string" },
+          address: { type: "string" },
+          specialization: { type: "string" },
           consultationFee: { type: "number" },
+          slotDurationMin: { type: "integer" },
           qualifications: { type: "array", items: { type: "string" } },
         }),
         responses: {
@@ -352,9 +383,13 @@ export const swaggerSpec = {
         security: authRequired,
         parameters: [
           queryParam("branchId", "Branch UUID"),
+          queryParam("actorId", "Actor User UUID"),
           queryParam("actorRole", "ADMIN | DOCTOR | STAFF | PATIENT"),
           queryParam("action", "Action keyword (e.g., REFUND, EMERGENCY)"),
           queryParam("entityType", "Appointment | DiagnosticOrder | Invoice | User"),
+          queryParam("entityId", "Target entity UUID"),
+          queryParam("startDate", "YYYY-MM-DD"),
+          queryParam("endDate", "YYYY-MM-DD"),
           queryParam("page", "Page number", "integer"),
           queryParam("limit", "Page size", "integer"),
         ],
@@ -502,6 +537,20 @@ export const swaggerSpec = {
         responses: { 200: { description: "Affected patients updated and notified in one transaction" } },
       },
     },
+    "/api/v1/appointments/patients/search": {
+      get: {
+        tags: ["Appointments"],
+        summary: "Quick patient lookup by unified MC-PT code, fullName, or phone (ADMIN / DOCTOR / STAFF)",
+        security: authRequired,
+        parameters: [
+          queryParam("q", "Search query (patientCode, name, or phone)"),
+        ],
+        responses: {
+          200: { description: "Up to 10 matching active patient profiles returned" },
+          403: { description: "Patients blocked from searching other patients" },
+        },
+      },
+    },
     "/api/v1/appointments/patients/{identifier}/clinical-summary": {
       get: {
         tags: ["Appointments"],
@@ -554,6 +603,7 @@ export const swaggerSpec = {
         parameters: [
           queryParam("category", "Hematology | Biochemistry | Cardiology | Immunology"),
           queryParam("search", "Search by test code or name"),
+          queryParam("includeInactive", "Include inactive catalog items (true/false)", "boolean"),
         ],
         responses: { 200: { description: "Catalog fetched" } },
       },
@@ -569,6 +619,7 @@ export const swaggerSpec = {
             sampleType: { type: "string" },
             price: { type: "number" },
             turnaroundHours: { type: "integer" },
+            referenceRanges: { type: "object" },
           },
           ["code", "name", "category", "sampleType", "price"]
         ),
@@ -583,7 +634,11 @@ export const swaggerSpec = {
         parameters: [pathParam("testId", "DiagnosticTest UUID")],
         requestBody: jsonBody({
           name: { type: "string" },
+          category: { type: "string" },
+          sampleType: { type: "string" },
           price: { type: "number" },
+          turnaroundHours: { type: "integer" },
+          referenceRanges: { type: "object" },
           isActive: { type: "boolean" },
         }),
         responses: { 200: { description: "Test updated" } },
@@ -720,7 +775,9 @@ export const swaggerSpec = {
         requestBody: jsonBody(
           {
             patientId: { type: "string" },
+            patientCode: { type: "string", description: "Alternative to patientId (e.g., MC-PT-1001)" },
             branchId: { type: "string" },
+            appointmentId: { type: "string" },
             discountAmount: { type: "number" },
             discountReason: { type: "string" },
             items: {
