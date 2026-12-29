@@ -40,6 +40,33 @@ const getAllowedOrigins = () => {
 };
 
 /**
+ * Builds the canonical queue room name matching appointment.service.js:
+ * `queue:${branchId}:${doctorId}:${date}` (YYYY-MM-DD).
+ *
+ * @param {{ branchId?: string, doctorId?: string, date?: string }} payload
+ * @returns {string | null}
+ */
+const buildQueueRoomName = (payload) => {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const branchId = payload.branchId ? String(payload.branchId).trim() : "";
+  const doctorId = payload.doctorId ? String(payload.doctorId).trim() : "";
+  const rawDate = payload.date ? String(payload.date).trim() : "";
+
+  if (!branchId || !doctorId || !rawDate) {
+    return null;
+  }
+
+  // Normalize ISO date strings to YYYY-MM-DD if provided
+  const dateMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+  const formattedDate = dateMatch ? dateMatch[1] : rawDate;
+
+  return `queue:${branchId}:${doctorId}:${formattedDate}`;
+};
+
+/**
  * Initializes Socket.io on the HTTP server with CORS and JWT handshake authentication.
  *
  * @param {import("http").Server} httpServer - Node HTTP server instance.
@@ -92,6 +119,22 @@ const initSocket = (httpServer) => {
     if (socket.user?.branchId) {
       socket.join(`branch:${socket.user.branchId}`);
     }
+
+    // Subscribe client to a specific doctor-branch-date live queue room
+    socket.on("join_queue_room", (payload) => {
+      const roomName = buildQueueRoomName(payload);
+      if (roomName) {
+        socket.join(roomName);
+      }
+    });
+
+    // Unsubscribe client when leaving the queue view to prevent unnecessary broadcasts
+    socket.on("leave_queue_room", (payload) => {
+      const roomName = buildQueueRoomName(payload);
+      if (roomName) {
+        socket.leave(roomName);
+      }
+    });
 
     if (process.env.NODE_ENV !== "test") {
       console.log(`Socket connected: ${socket.id}`);

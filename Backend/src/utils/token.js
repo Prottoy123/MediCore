@@ -1,95 +1,70 @@
-import "dotenv/config";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 
-const getAccessSecret = () => {
-  if (process.env.ACCESS_TOKEN_SECRET) {
-    return process.env.ACCESS_TOKEN_SECRET;
-  }
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("ACCESS_TOKEN_SECRET is required in production");
-  }
-  return "dev-access-token-secret-change-in-production";
-};
-
-const getRefreshSecret = () => {
-  if (process.env.REFRESH_TOKEN_SECRET) {
-    return process.env.REFRESH_TOKEN_SECRET;
-  }
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("REFRESH_TOKEN_SECRET is required in production");
-  }
-  return "dev-refresh-token-secret-change-in-production";
-};
-
-/**
- * Signs a short-lived JWT access token.
- *
- * @param {object} payload - Claims to embed in the token.
- * @returns {string} Signed JWT string.
- */
-const generateAccessToken = (payload) => {
-  return jwt.sign(payload, getAccessSecret(), {
-    expiresIn: process.env.ACCESS_TOKEN_EXPIRY || "15m",
-  });
-};
-
-/**
- * Signs a long-lived JWT refresh token.
- *
- * @param {object} payload - Claims to embed in the token.
- * @returns {string} Signed JWT string.
- */
-const generateRefreshToken = (payload) => {
-  return jwt.sign(payload, getRefreshSecret(), {
-    expiresIn: process.env.REFRESH_TOKEN_EXPIRY || "7d",
-  });
-};
-
-/**
- * Verifies a JWT access token and returns its decoded payload.
- *
- * @param {string} token - Raw JWT string.
- * @returns {object} Decoded token payload.
- */
-const verifyAccessToken = (token) => {
-  return jwt.verify(token, getAccessSecret());
-};
-
-/**
- * Verifies a JWT refresh token and returns its decoded payload.
- *
- * @param {string} token - Raw JWT string.
- * @returns {object} Decoded token payload.
- */
-const verifyRefreshToken = (token) => {
-  return jwt.verify(token, getRefreshSecret());
-};
-
-/**
- * Builds standard HTTP-only cookie options for auth tokens.
- *
- * @param {number} [maxAge] - Optional cookie lifetime in milliseconds.
- * @returns {object} Express cookie options object.
- */
-const getCookieOptions = (maxAge) => {
-  const isProduction = process.env.NODE_ENV === "production";
-  const options = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
+// Generate short-lived access token and long-lived refresh token
+export const generateTokens = (user) => {
+  const payload = {
+    id: user.id,
+    userId: user.id, // Compatibility alias if middleware reads decoded.userId
+    role: user.role,
+    staffDepartment: user.staffDepartment || null,
+    branchId: user.branchId || null,
   };
 
-  if (maxAge !== undefined) {
-    options.maxAge = maxAge;
+  const accessToken = jwt.sign(payload, process.env.ACCESS_TOKEN_SECRET, {
+    expiresIn: process.env.ACCESS_TOKEN_EXPIRY || "15m",
+  });
+
+  const refreshToken = jwt.sign(
+    { id: user.id, userId: user.id },
+    process.env.REFRESH_TOKEN_SECRET,
+    {
+      expiresIn: process.env.REFRESH_TOKEN_EXPIRY || "7d",
+    }
+  );
+
+  return { accessToken, refreshToken };
+};
+
+// Verify incoming access token (used by userAuth.middleware.js & socket.config.js)
+export const verifyAccessToken = (token) => {
+  return jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
+};
+
+// Verify incoming refresh token
+export const verifyRefreshToken = (token) => {
+  return jwt.verify(token, process.env.REFRESH_TOKEN_SECRET);
+};
+
+// Hash refresh token with SHA-256 before storing in PostgreSQL
+export const hashToken = (rawToken) => {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+};
+
+// Safely compare incoming refresh token with stored hash
+export const verifyTokenHash = (rawToken, storedHash) => {
+  if (!rawToken || !storedHash) return false;
+
+  const incomingHash = hashToken(rawToken);
+  const incomingBuffer = Buffer.from(incomingHash, "utf8");
+  const storedBuffer = Buffer.from(storedHash, "utf8");
+
+  if (incomingBuffer.length !== storedBuffer.length) return false;
+  return crypto.timingSafeEqual(incomingBuffer, storedBuffer);
+};
+
+// Cookie options (works for localhost dev and cross-site HTTPS production)
+export const getCookieOptions = (maxAgeMs) => {
+  const isProd = process.env.NODE_ENV === "production";
+  const options = {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
+  };
+
+  if (maxAgeMs) {
+    options.maxAge = maxAgeMs;
   }
 
   return options;
-};
-
-export {
-  generateAccessToken,
-  generateRefreshToken,
-  verifyAccessToken,
-  verifyRefreshToken,
-  getCookieOptions,
 };
