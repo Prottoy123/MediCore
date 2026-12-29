@@ -198,6 +198,15 @@ describe("Navigation, Auth Guards & Role Firewall UI", () => {
     expect(backToHomeReg).toHaveAttribute("href", "/");
   });
 
+  test("Login prefills email and displays onboarding guidance from ?email=...&onboarding=1", () => {
+    renderWithProviders(<Login />, {
+      initialEntries: ["/login?email=dr.hasan%40medicore.com&onboarding=1"],
+    });
+
+    expect(screen.getByLabelText(/Email or Phone/i)).toHaveValue("dr.hasan@medicore.com");
+    expect(screen.getByText(/Account Onboarding:/i)).toBeInTheDocument();
+  });
+
   test("Sign Out from protected route navigates cleanly to homepage / even if /auth/logout returns 401", async () => {
     const user = userEvent.setup();
     const postSpy = vi

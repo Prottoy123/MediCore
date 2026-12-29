@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   KeyRound,
+  Mail,
   Plus,
   Search,
   ShieldAlert,
@@ -131,7 +132,8 @@ const StaffDoctorProvisioning = () => {
       };
 
       const res = await api.post("/admin/staff", payload);
-      const { user: created, temporaryPassword } = res.data?.data || {};
+      const { user: created, temporaryPassword, emailNotification } =
+        res.data?.data || {};
       setStaffOpen(false);
       setStaffForm({
         fullName: "",
@@ -148,7 +150,11 @@ const StaffDoctorProvisioning = () => {
           ? `${created.role} · ${created.staffDepartment}`
           : created?.role,
         temporaryPassword,
+        emailNotification,
       });
+      if (emailNotification?.sent) {
+        toast.success(`Onboarding email sent to ${created?.email}`);
+      }
       setCopiedTemp(false);
       loadUsers();
     } catch (error) {
@@ -181,7 +187,8 @@ const StaffDoctorProvisioning = () => {
         canApproveReports: Boolean(doctorForm.canApproveReports),
       });
 
-      const { doctor, temporaryPassword } = res.data?.data || {};
+      const { doctor, temporaryPassword, emailNotification } =
+        res.data?.data || {};
       setDoctorOpen(false);
       setDoctorForm({
         fullName: "",
@@ -199,7 +206,11 @@ const StaffDoctorProvisioning = () => {
         email: doctor?.email,
         roleLabel: `DOCTOR · ${doctor?.doctorProfile?.bmdcRegistration || ""}`,
         temporaryPassword,
+        emailNotification,
       });
+      if (emailNotification?.sent) {
+        toast.success(`Onboarding email sent to ${doctor?.email}`);
+      }
       setCopiedTemp(false);
       loadUsers();
     } catch (error) {
@@ -826,6 +837,29 @@ const StaffDoctorProvisioning = () => {
       >
         {tempCreds && (
           <div className="space-y-4">
+            {tempCreds.emailNotification?.sent ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                <p>
+                  Onboarding email with sign-in link and temporary password sent
+                  to{" "}
+                  <span className="font-mono font-semibold">
+                    {tempCreds.emailNotification.recipient || tempCreds.email}
+                  </span>
+                  .
+                </p>
+              </div>
+            ) : tempCreds.emailNotification ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
+                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                <p>
+                  Automatic email failed (
+                  {tempCreds.emailNotification.error || "SMTP error"}). Please
+                  share this temporary password manually.
+                </p>
+              </div>
+            ) : null}
+
             <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
               <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
               <p>

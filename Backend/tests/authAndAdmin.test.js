@@ -264,9 +264,12 @@ describe("Authentication, Session Security & Admin Governance API", () => {
         });
 
       expect(createStaffRes.status).toBe(201);
-      const { user, temporaryPassword } = createStaffRes.body.data;
+      const { user, temporaryPassword, emailNotification } = createStaffRes.body.data;
       expect(user.mustChangePassword).toBe(true);
       expect(temporaryPassword).toBeTruthy();
+      expect(emailNotification?.sent).toBe(true);
+      expect(emailNotification?.recipient).toBe(user.email);
+      expect(emailNotification?.changePasswordUrl).toContain(encodeURIComponent(user.email));
       staffUserId = user.id;
       createdUserIds.push(staffUserId);
 
@@ -309,6 +312,11 @@ describe("Authentication, Session Security & Admin Governance API", () => {
           canApproveReports: false,
         });
       expect(docRes.status).toBe(201);
+      expect(docRes.body.data.emailNotification?.sent).toBe(true);
+      expect(docRes.body.data.emailNotification?.recipient).toBe(
+        `doc.${tag.toLowerCase()}@medicore.test`
+      );
+      expect(docRes.body.data.emailNotification?.changePasswordUrl).toContain("/login?email=");
       doctorUserId = docRes.body.data.doctor.id;
       createdUserIds.push(doctorUserId);
       createdDoctorProfileIds.push(docRes.body.data.doctor.doctorProfile.id);

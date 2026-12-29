@@ -113,14 +113,14 @@ async function runE2E() {
       await page.getByRole("button", { name: /Sign Out/i }).click();
       await page.waitForURL(`${FE_URL}/`);
       assert(page.url() === `${FE_URL}/`, `Expected logout to land on homepage /, got ${page.url()}`);
-      await page.goto(`${FE_URL}/login`, { waitUntil: "networkidle" });
+      await page.goto(`${FE_URL}/login`, { waitUntil: "domcontentloaded" });
     };
 
     // ------------------------------------------------------------
     // FLOW 1: Landing Page + Auth Redirect + Back-to-Home Navigation
     // ------------------------------------------------------------
     console.log("[E2E 1] Testing Landing page, grouped schedules, diagnostics directory, and Login Back-to-Home...");
-    await page.goto(`${FE_URL}/`, { waitUntil: "networkidle" });
+    await page.goto(`${FE_URL}/`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: /Verified Specialists/i }).waitFor();
     await page.getByText(/Dr\. Farhana Rahman/i).waitFor();
     // Schedule grouping should show Sun, Mon, Tue, Wed, Thu, Sat on one compact line
@@ -161,7 +161,8 @@ async function runE2E() {
     }
 
     // Unauthenticated protected route redirects cleanly to /login
-    await page.goto(`${FE_URL}/patient/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${FE_URL}/patient/dashboard`, { waitUntil: "domcontentloaded" });
+    await page.waitForURL("**/login");
     assert(page.url().includes("/login"), "Protected route should redirect to /login");
 
     // Clicking Back to Home from /login goes to / without redirect trap
@@ -169,11 +170,17 @@ async function runE2E() {
     await page.waitForURL(`${FE_URL}/`);
     assert(page.url() === `${FE_URL}/`, "Back to Home must land cleanly on /");
 
+    // Onboarding email deep link prefills email and displays setup banner
+    await page.goto(`${FE_URL}/login?email=doctor.farhana%40medicore.com&onboarding=1`, { waitUntil: "domcontentloaded" });
+    await page.getByText(/Account Onboarding:/i).waitFor();
+    const prefilledLoginVal = await page.locator("#login-identifier").inputValue();
+    assert(prefilledLoginVal === "doctor.farhana@medicore.com", `Expected prefilled login email, got: ${prefilledLoginVal}`);
+
     // ------------------------------------------------------------
     // FLOW 2: Patient Portal (Demo Login, Grouped Directory, 5-Step Vault, Billing)
     // ------------------------------------------------------------
     console.log("[E2E 2] Testing Patient Portal (Rafiqul Alam)...");
-    await page.goto(`${FE_URL}/login`, { waitUntil: "networkidle" });
+    await page.goto(`${FE_URL}/login`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Patient \(Global\)/i }).click();
     await page.waitForURL("**/patient/dashboard");
     await page.getByText(/Welcome, Rafiqul Alam/i).waitFor();

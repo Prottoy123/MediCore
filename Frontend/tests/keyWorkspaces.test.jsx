@@ -445,6 +445,54 @@ describe("Key Portal Components & Contract Regression Tests", () => {
     expect(screen.queryByText(/Kill-Switch/i)).not.toBeInTheDocument();
   });
 
+  test("StaffDoctorProvisioning displays emailNotification confirmation after provisioning doctor", async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({
+      data: { data: { records: [], pagination: { currentPage: 1, totalPages: 1 } } },
+    });
+    api.post.mockResolvedValueOnce({
+      data: {
+        data: {
+          doctor: {
+            id: "doc-u1",
+            fullName: "Dr. Samira Khan",
+            email: "samira@medicore.com",
+            doctorProfile: { bmdcRegistration: "BMDC-A-77100" },
+          },
+          temporaryPassword: "Mc@Temp9988",
+          emailNotification: {
+            sent: true,
+            recipient: "samira@medicore.com",
+          },
+        },
+      },
+    });
+
+    const adminStore = createStore({ id: "adm-1", role: "ADMIN" });
+    render(
+      <Provider store={adminStore}>
+        <MemoryRouter>
+          <StaffDoctorProvisioning />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    await user.click(screen.getByRole("button", { name: /Onboard Doctor/i }));
+    await user.type(screen.getByPlaceholderText("Dr. ..."), "Dr. Samira Khan");
+    await user.type(screen.getByPlaceholderText("BMDC-A-..."), "BMDC-A-77100");
+    const modalInputs = document.querySelectorAll('form input[type="email"], form input[type="tel"]');
+    await user.type(modalInputs[0], "samira@medicore.com");
+    await user.type(modalInputs[1], "+8801711223344");
+    await user.type(screen.getByPlaceholderText("e.g., Cardiology"), "Dermatology");
+
+    await user.click(screen.getAllByRole("button", { name: /Onboard Doctor/i })[1]);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Onboarding email with sign-in link/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText("Mc@Temp9988")).toBeInTheDocument();
+  });
+
   test("ConsultationWorkspace hydrates direct URL load via /appointments/my?limit=100 without 404 endpoint call", async () => {
     api.get.mockImplementation((url) => {
       if (url === "/appointments/my") {

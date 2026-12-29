@@ -130,6 +130,13 @@ REFRESH_TOKEN_EXPIRY="7d"
 
 # Frontend URL allowed by CORS & Socket.io
 CORS_ORIGIN="http://localhost:5173"
+FRONTEND_URL="http://localhost:5173"
+
+# SMTP credentials for staff & doctor onboarding emails (e.g., Gmail App Password)
+SMTP_MAIL="your-smtp-email@gmail.com"
+SMTP_PASSWORD="your-smtp-app-password"
+SMTP_HOST="smtp.gmail.com"
+SMTP_PORT=465
 ```
 
 Generate the Prisma client, apply database migrations, and seed demo branches/users/schedules/tests:
@@ -191,6 +198,8 @@ MediCore separates the **persistent Node.js + Socket.io Backend** on **Render** 
   - `REFRESH_TOKEN_SECRET`
   - `REFRESH_TOKEN_EXPIRY=7d`
   - `CORS_ORIGIN=https://medicore-nu-ten.vercel.app`
+  - `FRONTEND_URL=https://medicore-nu-ten.vercel.app`
+  - `SMTP_MAIL` & `SMTP_PASSWORD` (plus `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`) for automated staff/doctor welcome emails
   - `SWAGGER_SERVER_URL=https://medicore-c81s.onrender.com` *(optional — Swagger UI also resolves dynamically via relative `/` origin)*
 
 ### 2. Frontend on Vercel (`Root Directory: Frontend`)

@@ -5,6 +5,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { createAuditLog, getClientIp } from "../service/audit.service.js";
+import { sendOnboardingEmail } from "../service/email.service.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_STAFF_DEPARTMENTS = ["FRONT_DESK", "LAB", "FINANCE", "OPERATIONS"];
@@ -306,10 +307,11 @@ export const createStaff = asyncHandler(async (req, res) => {
   }
 
   // Verify assigned branch exists and is active
+  let assignedBranchName = null;
   if (assignedBranchId) {
     const branch = await prisma.branch.findUnique({
       where: { id: assignedBranchId },
-      select: { id: true, isActive: true },
+      select: { id: true, name: true, isActive: true },
     });
 
     if (!branch) {
@@ -318,6 +320,7 @@ export const createStaff = asyncHandler(async (req, res) => {
     if (!branch.isActive) {
       throw new ApiError(400, "Cannot assign staff to an inactive branch.");
     }
+    assignedBranchName = branch.name;
   }
 
   // Prevent duplicate email or phone
@@ -384,14 +387,27 @@ export const createStaff = asyncHandler(async (req, res) => {
     return user;
   });
 
+  const emailNotification = await sendOnboardingEmail({
+    fullName: createdUser.fullName,
+    email: createdUser.email,
+    role: createdUser.role,
+    staffDepartment: createdUser.staffDepartment,
+    branchName: assignedBranchName,
+    temporaryPassword,
+    requestOrigin: req.get("origin"),
+  });
+
   return res.status(201).json(
     new ApiResponse(
       201,
       {
         user: createdUser,
-        temporaryPassword, // One-time display for Admin to hand over securely
+        temporaryPassword, // One-time display fallback for Admin
+        emailNotification,
       },
-      `${targetRole} account created. Share the temporary password securely; it will not be shown again.`
+      emailNotification.sent
+        ? `${targetRole} account created and onboarding credentials emailed to ${createdUser.email}.`
+        : `${targetRole} account created, but email delivery failed (${emailNotification.error}). Share the temporary password manually.`
     )
   );
 });
@@ -571,14 +587,27 @@ export const createDoctor = asyncHandler(async (req, res) => {
     return user;
   });
 
+  const emailNotification = await sendOnboardingEmail({
+    fullName: doctorUser.fullName,
+    email: doctorUser.email,
+    role: "DOCTOR",
+    specialization: doctorUser.doctorProfile?.specialization,
+    bmdcRegistration: doctorUser.doctorProfile?.bmdcRegistration,
+    temporaryPassword,
+    requestOrigin: req.get("origin"),
+  });
+
   return res.status(201).json(
     new ApiResponse(
       201,
       {
         doctor: doctorUser,
         temporaryPassword,
+        emailNotification,
       },
-      "Doctor onboarded successfully. Share the temporary password securely."
+      emailNotification.sent
+        ? `Doctor onboarded and onboarding credentials emailed to ${doctorUser.email}.`
+        : `Doctor onboarded, but email delivery failed (${emailNotification.error}). Share the temporary password manually.`
     )
   );
 });

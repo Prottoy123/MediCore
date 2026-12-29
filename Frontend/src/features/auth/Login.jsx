@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Eye, EyeOff, Lock, LogIn, Mail, Sparkles } from "lucide-react";
 import toast from "react-hot-toast";
 import { useDispatch, useSelector } from "react-redux";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../services/api.js";
 import { setCredentials } from "../../store/slices/authSlice.js";
 import { getRoleHomePath } from "../../utils/formatters.js";
@@ -62,14 +62,24 @@ const Login = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { isAuthenticated, user } = useSelector((state) => state.auth);
 
-  const [identifier, setIdentifier] = useState("");
+  const prefilledEmail = searchParams.get("email")?.trim() || "";
+  const isOnboarding = searchParams.get("onboarding") === "1";
+
+  const [identifier, setIdentifier] = useState(prefilledEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [activeDemoEmail, setActiveDemoEmail] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    if (prefilledEmail && !identifier) {
+      setIdentifier(prefilledEmail);
+    }
+  }, [prefilledEmail, identifier]);
 
   useEffect(() => {
     if (isAuthenticated && user) {
@@ -167,6 +177,15 @@ const Login = () => {
           <p className="mt-1 text-sm text-slate-500">
             Use your email or phone number to access your clinical portal.
           </p>
+
+          {isOnboarding && (
+            <div className="mt-4 rounded-lg border border-teal-200 bg-teal-50/80 px-4 py-3 text-xs leading-relaxed text-teal-900">
+              <span className="font-semibold">Account Onboarding:</span> Sign in
+              with your email and the one-time temporary password from your
+              welcome email. You will be guided immediately to set your personal
+              password.
+            </div>
+          )}
 
           {errorMessage && (
             <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
