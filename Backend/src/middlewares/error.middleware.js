@@ -83,6 +83,12 @@ const errorHandler = (err, _req, res, _next) => {
   ) {
     statusCode = 503;
     message = "Service unavailable: unable to connect to the database";
+  } else if (
+    err?.code === "22003" ||
+    String(err?.message || "").includes("numeric field overflow")
+  ) {
+    statusCode = 400;
+    message = "Numeric value exceeds allowed precision";
   } else if (err?.name === "TokenExpiredError") {
     statusCode = 401;
     message = "Token has expired";

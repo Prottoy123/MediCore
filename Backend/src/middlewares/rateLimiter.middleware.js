@@ -27,13 +27,17 @@ const createRateLimiter = ({
         errors: [],
       });
     },
+    skip: () =>
+  process.env.NODE_ENV === "test" ||
+  process.env.DISABLE_RATE_LIMIT === "true",
+
   });
 };
 
 // Reusable default limiters for API and auth routes
 const apiLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 600,
   message: "Too many requests from this IP, please try again later.",
 });
 
