@@ -4,11 +4,15 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
-// Helper to get UTC midnight date offset by days
+// Helper to compute Asia/Dhaka (UTC+6) calendar midnight in UTC for Prisma @db.Date
 const getDateOnly = (daysOffset = 0) => {
-  const now = new Date();
+  const dhakaNow = new Date(Date.now() + 6 * 60 * 60 * 1000);
   return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysOffset)
+    Date.UTC(
+      dhakaNow.getUTCFullYear(),
+      dhakaNow.getUTCMonth(),
+      dhakaNow.getUTCDate() + daysOffset
+    )
   );
 };
 
@@ -503,6 +507,12 @@ async function main() {
     },
   });
 
+  // Sequential historical timestamps so publishedAt is always after createdAt
+  const pastCreatedAt = new Date(yesterday.getTime() + 9 * 60 * 60 * 1000);
+  const pastSampleCollectedAt = new Date(yesterday.getTime() + 10 * 60 * 60 * 1000);
+  const pastCompletedAt = new Date(yesterday.getTime() + 13 * 60 * 60 * 1000);
+  const pastPublishedAt = new Date(yesterday.getTime() + 15 * 60 * 60 * 1000);
+
   // Completed cross-branch appointment from yesterday (Patient 1 visited Dhanmondi)
   const pastApt = await prisma.appointment.create({
     data: {
@@ -516,7 +526,8 @@ async function main() {
       status: "COMPLETED",
       chiefComplaint: "Routine health screening",
       doctorNotes: "Advised CBC and fasting lipid panel.",
-      completedAt: yesterday,
+      createdAt: pastCreatedAt,
+      completedAt: pastCompletedAt,
     },
   });
 
@@ -534,9 +545,10 @@ async function main() {
       status: "PUBLISHED",
       processedById: labStaff.id,
       approvedById: drNusratUser.id,
-      sampleCollectedAt: yesterday,
-      completedAt: yesterday,
-      publishedAt: yesterday,
+      createdAt: pastCreatedAt,
+      sampleCollectedAt: pastSampleCollectedAt,
+      completedAt: pastCompletedAt,
+      publishedAt: pastPublishedAt,
       resultData: [
         { parameter: "Hemoglobin", value: "14.2", unit: "g/dL", range: "13.0 - 17.0", flag: "NORMAL" },
         { parameter: "WBC Count", value: "7,400", unit: "/uL", range: "4,000 - 11,000", flag: "NORMAL" },
@@ -547,6 +559,10 @@ async function main() {
   });
 
   // Stage B: PENDING_APPROVAL (ready for Dr. Mahmud / Dr. Nusrat to review & approve)
+  const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000);
+
   const pendingApprovalOrder = await prisma.diagnosticOrder.create({
     data: {
       orderCode: "LAB-2026-0002",
@@ -558,8 +574,9 @@ async function main() {
       orderedById: drFarhanaUser.id,
       status: "PENDING_APPROVAL",
       processedById: labStaff.id,
-      sampleCollectedAt: new Date(),
-      completedAt: new Date(),
+      createdAt: twoHoursAgo,
+      sampleCollectedAt: oneHourAgo,
+      completedAt: thirtyMinsAgo,
       resultData: [
         { parameter: "Total Cholesterol", value: "228", unit: "mg/dL", range: "< 200", flag: "HIGH" },
         { parameter: "LDL Cholesterol", value: "142", unit: "mg/dL", range: "< 100", flag: "HIGH" },
@@ -579,7 +596,8 @@ async function main() {
       testId: hba1cTest.id,
       orderedById: frontDeskStaff.id,
       status: "SAMPLE_COLLECTED",
-      sampleCollectedAt: new Date(),
+      createdAt: twoHoursAgo,
+      sampleCollectedAt: oneHourAgo,
       labNotes: "Sample received at Uttara phlebotomy desk.",
     },
   });
@@ -600,6 +618,7 @@ async function main() {
       dueAmount: 0.0,
       status: "PAID",
       createdById: financeStaff.id,
+      createdAt: pastCreatedAt,
       items: {
         create: [
           {
