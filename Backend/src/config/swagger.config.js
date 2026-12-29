@@ -42,7 +42,7 @@ export const swaggerSpec = {
   servers: [
     {
       url: "/",
-      description: "Active Origin Server (works on localhost and Vercel)",
+      description: "Active Origin Server (works on localhost and Render)",
     },
     ...(process.env.SWAGGER_SERVER_URL
       ? [

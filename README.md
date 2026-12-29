@@ -6,14 +6,14 @@
 
 ## Live Deployment
 
-> Add your deployed URLs below once connected in Vercel:
-
-| Service | Platform | URL | Notes |
+| Service | Platform | Live Link | Purpose |
 | --- | --- | --- | --- |
-| **Web Application (Frontend)** | Vercel (Vite React SPA) | `https://your-medicore-frontend.vercel.app` *(Update after Vercel deploy)* | Configured via [`Frontend/vercel.json`](./Frontend/vercel.json) with SPA fallback rewrites |
-| **REST API & Health Check** | Vercel Serverless / Node.js | `https://your-medicore-backend.vercel.app/health` *(Update after Vercel deploy)* | Configured via [`Backend/vercel.json`](./Backend/vercel.json) & [`Backend/api/index.js`](./Backend/api/index.js) |
-| **Interactive Swagger UI** | OpenAPI 3.0.3 | `https://your-medicore-backend.vercel.app/api-docs` *(Update after Vercel deploy)* | Live interactive API explorer |
-| **OpenAPI JSON Spec (Postman)** | OpenAPI 3.0.3 JSON | `https://your-medicore-backend.vercel.app/api-docs.json` *(Update after Vercel deploy)* | Direct URL import into Postman / Insomnia |
+| **Live Application (Frontend)** | Vercel (React + Vite SPA) | **[https://medicore-nu-ten.vercel.app/](https://medicore-nu-ten.vercel.app/)** | Full multi-role hospital, queue, lab & billing web app |
+| **API Documentation (Swagger UI)** | Render (Node.js + Express) | **[https://medicore-c81s.onrender.com/api-docs/](https://medicore-c81s.onrender.com/api-docs/)** | Interactive OpenAPI 3.0.3 API explorer |
+| **Raw OpenAPI JSON** | Render (OpenAPI 3.0.3) | **[https://medicore-c81s.onrender.com/api-docs.json](https://medicore-c81s.onrender.com/api-docs.json)** | Direct JSON URL for Postman / Insomnia import |
+| **Server Health Check** | Render (`GET /health`) | **[https://medicore-c81s.onrender.com/health](https://medicore-c81s.onrender.com/health)** | Live API status, environment & uptime check |
+
+> **Note (Render Free Tier Cold Start):** If the Backend service has been idle, the first request to `medicore-c81s.onrender.com` may take 30–50 seconds to wake up. Clicking the **Server Health Check** link above first warms up both the REST API and real-time Socket.io connections.
 
 ---
 
@@ -37,7 +37,7 @@
 | **Frontend** | React 18, Vite 6, Redux Toolkit + Redux Persist, React Router v6, Tailwind CSS, Lucide Icons, Axios, Socket.io Client, React Hot Toast |
 | **Backend** | Node.js (ESM `"type": "module"`), Express v5, Prisma ORM v6, PostgreSQL (Neon compatible), JWT (`accessToken` + SHA-256 `refreshToken` rotation), bcryptjs, Helmet, CORS, Express Rate Limit, Socket.io, Swagger UI Express |
 | **Testing** | Jest + Supertest (Backend API & Concurrency), Node Load/Stress Scripts, Vitest + React Testing Library + JSDOM (Frontend Unit/Integration), Playwright Core + Headless Edge (Full-Stack E2E) |
-| **Deployment** | Vercel (`Frontend/vercel.json`, `Backend/vercel.json`, `Backend/api/index.js`) |
+| **Deployment** | Frontend on Vercel ([`Frontend/vercel.json`](./Frontend/vercel.json)), Backend on Render (Persistent Node.js + Socket.io Web Service) |
 
 ---
 
@@ -46,7 +46,6 @@
 ```text
 MediCore/
 ├── Backend/
-│   ├── api/index.js                 # Vercel Serverless Express entrypoint
 │   ├── prisma/
 │   │   ├── schema.prisma            # 14 PostgreSQL models & 13 enums
 │   │   ├── migrations/              # Prisma SQL migrations
@@ -62,11 +61,10 @@ MediCore/
 │   │   ├── service/                 # Appointment queue/slots, diagnostics, billing, audit helpers
 │   │   ├── utils/                   # ApiError, ApiResponse, asyncHandler, JWT/cookie helpers
 │   │   ├── app.js                   # Express app, Helmet, CORS, Swagger, routes, error handler
-│   │   └── index.js                 # HTTP + Socket.io local/Node server entrypoint
+│   │   └── index.js                 # HTTP + Socket.io Render/Node server entrypoint
 │   ├── tests/                       # 7 Jest + Supertest integration & security suites
 │   ├── .env.example
-│   ├── package.json
-│   └── vercel.json
+│   └── package.json
 └── Frontend/
     ├── public/favicon.svg
     ├── src/
@@ -176,30 +174,31 @@ Open **`http://localhost:5173`** in your browser.
 
 ---
 
-## Deploying to Vercel
+## Production Deployment Architecture (Render + Vercel)
 
-MediCore is pre-configured for **two Vercel projects** from this repository:
+MediCore separates the **persistent Node.js + Socket.io Backend** on **Render** from the **Vite React SPA Frontend** on **Vercel**:
 
-### 1. Deploy Backend (`Root Directory: Backend`)
-- Vercel automatically detects [`Backend/vercel.json`](./Backend/vercel.json), [`Backend/api/index.js`](./Backend/api/index.js), and runs `prisma generate` via `vercel-build` / `postinstall` in [`Backend/package.json`](./Backend/package.json).
-- Add these **Environment Variables** in Vercel Project Settings:
+### 1. Backend on Render (`Root Directory: Backend`)
+- Hosted at: **`https://medicore-c81s.onrender.com`**
+- **Build Command**: `npm install && npx prisma generate && npx prisma migrate deploy` (plus `"postinstall": "prisma generate"` in [`Backend/package.json`](./Backend/package.json))
+- **Start Command**: `npm start` (`node src/index.js` — persistent HTTP server with **live WebSocket / Socket.io** queue & notification support)
+- **Environment Variables**:
   - `DATABASE_URL` (pooled PostgreSQL connection string)
-  - `DIRECT_URL` (direct PostgreSQL URL)
+  - `DIRECT_URL` (direct PostgreSQL URL for migrations)
   - `NODE_ENV=production`
   - `ACCESS_TOKEN_SECRET`
   - `ACCESS_TOKEN_EXPIRY=15m`
   - `REFRESH_TOKEN_SECRET`
   - `REFRESH_TOKEN_EXPIRY=7d`
-  - `CORS_ORIGIN=https://<your-frontend-domain>.vercel.app`
-  - `SWAGGER_SERVER_URL=https://<your-backend-domain>.vercel.app` (optional, sets active server URL inside `/api-docs`)
+  - `CORS_ORIGIN=https://medicore-nu-ten.vercel.app`
+  - `SWAGGER_SERVER_URL=https://medicore-c81s.onrender.com` *(optional — Swagger UI also resolves dynamically via relative `/` origin)*
 
-> **WebSockets / Socket.io Note**: Vercel Serverless Functions handle stateless REST API requests (`/health`, `/api/v1/*`, `/api-docs`), not long-lived WebSocket connections. When `Backend` is hosted on Vercel Serverless, leave `VITE_SOCKET_URL` blank on the Frontend so real-time queue polling falls back cleanly to HTTP without console connection errors. To enable persistent Socket.io pushing in production, deploy `Backend/` (`npm start`) to a persistent Node host (e.g., Render, Railway, or Fly.io) and set `VITE_SOCKET_URL` to that host URL.
-
-### 2. Deploy Frontend (`Root Directory: Frontend`)
-- Vercel automatically builds with `npm run build` into `dist/` and applies SPA routing rewrites from [`Frontend/vercel.json`](./Frontend/vercel.json).
-- Add these **Environment Variables** in Vercel Project Settings:
-  - `VITE_API_BASE_URL=https://<your-backend-domain>.vercel.app/api/v1`
-  - `VITE_SOCKET_URL=` *(empty for Vercel Serverless Backend, or your Node WebSocket URL if using Render/Railway)*
+### 2. Frontend on Vercel (`Root Directory: Frontend`)
+- Hosted at: **`https://medicore-nu-ten.vercel.app/`**
+- Built cleanly using `npm run build` (`dist/`) with SPA history fallback rewrites configured in [`Frontend/vercel.json`](./Frontend/vercel.json).
+- **Environment Variables**:
+  - `VITE_API_BASE_URL=https://medicore-c81s.onrender.com/api/v1`
+  - `VITE_SOCKET_URL=https://medicore-c81s.onrender.com`
 
 ---
 
@@ -228,11 +227,11 @@ You can sign in either manually on **`/login`** or with the one-click **Evaluato
 ## API Documentation (Swagger & Postman)
 
 ### Accessing Interactive Documentation
-- **Swagger UI**: Open **`http://localhost:5000/api-docs`** (or `<backend-url>/api-docs`) to browse schemas, try requests live, and authorize with Bearer JWT (`POST /api/v1/auth/login`).
+- **Live Swagger UI (Production)**: Open **[https://medicore-c81s.onrender.com/api-docs/](https://medicore-c81s.onrender.com/api-docs/)** (or **`http://localhost:5000/api-docs`** locally) to browse schemas, try requests live, and authorize with Bearer JWT (`POST /api/v1/auth/login`).
 - **Import into Postman**:
   1. Open Postman and click **Import**.
-  2. Paste **`http://localhost:5000/api-docs.json`** (or save the JSON response from `/api-docs.json` and drag-drop it).
-  3. Set an Environment/Collection variable for `accessToken` using `POST /api/v1/auth/login`, or authorize requests via `Authorization: Bearer <accessToken>` (HTTP-only `accessToken` and `refreshToken` cookies are also issued automatically).
+  2. Paste **`https://medicore-c81s.onrender.com/api-docs.json`** (or **`http://localhost:5000/api-docs.json`** locally).
+  3. Set an Environment/Collection variable for `accessToken` using `POST /api/v1/auth/login` (`identifier` + `password`), or authorize requests via `Authorization: Bearer <accessToken>` (HTTP-only `accessToken` and `refreshToken` cookies are also issued automatically).
 
 ### Complete Endpoint Reference
 
