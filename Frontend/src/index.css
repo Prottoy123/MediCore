@@ -1,0 +1,62 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f3f6f5;
+    @apply font-sans text-[15px] text-slate-800 antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-heading tracking-tight text-slate-900;
+  }
+}
+
+.bg-clinical-dots {
+  background-image: radial-gradient(rgb(15 118 110 / 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Clean clinical print styling: hide app chrome and print only the active report modal */
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* Hide app shell root so only the portaled printable report renders */
+  body.printing-report #root {
+    display: none !important;
+  }
+
+  .print-modal-backdrop {
+    position: static !important;
+    display: block !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .print-report-only {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
